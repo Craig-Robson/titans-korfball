@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Titans stats</title>
+<meta name="claude:search" content="Interactive korfball statistics dashboard for the Titans teams across several seasons. It reads a CSV file of player appearances and korfs, and more season CSVs can be loaded from your computer. Filter by season and team, rank top scorers, see korfs per game, the open play, penalty and free pass mix, and open any player for a game-by-game breakdown. Similar to a club stats centre.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Plan: club stats centre. Blue = Titans 1, orange = Titans 2, aqua/yellow/pink = open play/penalties/free passes. Ink-on-paper neutrals. Layout: filter bar, 4 tiles, scorers + player panel, game timeline, scoring mix, player table. */
+:root{color-scheme:light;--bg:#f3f4f1;--card:#fff;--ink:#191919;--ink2:#5b5f63;--line:#dcdfd9;--soft:#eceee9;--t1:#ec4647;--t2:#257de0;--t3:#6a4ce2;--t4:#f47230;--err:#c62828;--open:#00b894;--pen:#f2a600;--fp:#ee7fac;--bar:#5b5f63;--disp:'Barlow Condensed','Arial Narrow',sans-serif;--body:'Barlow',system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#111314;--card:#1a1c1e;--ink:#efefef;--ink2:#9c9fa3;--line:#2c3033;--soft:#232629;--t1:#eb6263;--t2:#338ced;--t3:#9887ef;--t4:#e76624;--err:#eb6263;--open:#00a888;--pen:#d28e05;--fp:#e24d8b;--bar:#9c9fa3}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#111314;--card:#1a1c1e;--ink:#efefef;--ink2:#9c9fa3;--line:#2c3033;--soft:#232629;--t1:#eb6263;--t2:#338ced;--t3:#9887ef;--t4:#e76624;--err:#eb6263;--open:#00a888;--pen:#d28e05;--fp:#e24d8b;--bar:#9c9fa3}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.45 var(--body);font-variant-numeric:tabular-nums}
+h1,h2,h3{font-family:var(--disp);font-weight:600;margin:0;text-wrap:balance;letter-spacing:.01em}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:4px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.wrap{max-width:1120px;margin:0 auto;padding:24px 16px 56px;display:flex;flex-direction:column;gap:16px}
+.top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between}
+.top h1{font-size:40px;line-height:1}
+.top p{margin:6px 0 0;color:var(--ink2)}
+.filters{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:3px;gap:2px;flex-wrap:wrap}
+.seg button{border:0;background:transparent;padding:6px 12px;border-radius:6px;cursor:pointer;color:var(--ink2);font-weight:500}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--card)}
+.seg button:hover:not([aria-pressed="true"]){background:var(--soft);color:var(--ink)}
+select,.btn{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer}
+select{font-weight:500}
+.btn:hover{background:var(--soft)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:baseline}
+.t1{background:var(--t1)}.t2{background:var(--t2)}.t3{background:var(--t3)}.t4{background:var(--t4)}
+[hidden]{display:none!important}
+.c-open{background:var(--open)}.c-pen{background:var(--pen)}.c-fp{background:var(--fp)}.c-bar{background:var(--bar)}
+</style>
+<main class="wrap">
+<header class="top">
+  <div><h1>Titans stats</h1><p id="sub">Loading data…</p></div>
+  <div class="filters" id="filters" hidden>
+    <label class="sr" for="season">Season</label><select id="season"></select>
+    <div class="seg" role="group" aria-label="Team filter" id="teamSeg"></div>
+  </div>
+</header>
+<div id="app" hidden>
+<style>
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.tlh{font:600 16px var(--disp);margin:14px 0 4px;color:var(--ink2);letter-spacing:.02em}
+.srow{cursor:pointer}.srow:hover{background:var(--soft)}
+.dropnote{display:none}.dragging .dropnote{display:flex;position:fixed;inset:0;z-index:20;background:color-mix(in srgb,var(--bg) 85%,transparent);align-items:center;justify-content:center;font:600 30px var(--disp);border:3px dashed var(--ink2);margin:12px;border-radius:14px}
+.msg{margin:10px 0 0;font-size:14px}.msg.err{color:var(--err)}
+details{margin-top:10px;font-size:14px;color:var(--ink2)}details summary{cursor:pointer;color:var(--ink)}
+code,pre{font:13px/1.5 ui-monospace,Menlo,Consolas,monospace}
+pre{background:var(--soft);padding:10px;border-radius:8px;overflow-x:auto;margin:8px 0}
+</style>
+<style>
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.tile .n{font:600 44px/1 var(--disp)}
+.tile .l{color:var(--ink2);margin-top:4px;font-size:14px}
+@media (max-width:720px){.tiles{grid-template-columns:repeat(2,1fr)}}
+</style>
+<section class="tiles" id="tiles" aria-label="Season totals"></section>
+
+<style>
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;min-width:0}
+.card h2{font-size:24px}
+.card .hd{display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center;margin-bottom:12px}
+.card .note{color:var(--ink2);font-size:13px;margin:0 0 12px}
+.grid2{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px}
+@media (max-width:860px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--ink2);margin-bottom:10px}
+.bars{display:flex;flex-direction:column;gap:4px}
+.brow{display:grid;grid-template-columns:78px 1fr 34px;align-items:center;gap:8px;padding:3px 6px;border-radius:6px;cursor:pointer;min-height:30px}
+.brow:hover{background:var(--soft)}
+.brow[aria-current="true"]{background:var(--soft);box-shadow:inset 3px 0 0 var(--ink)}
+.brow .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}
+.brow .tr{display:flex;height:16px}
+.brow .sg{height:100%;margin-left:2px}.brow .sg:first-child{margin-left:0}
+.brow .sg:last-child{border-radius:0 4px 4px 0}
+.brow .v{text-align:right;font-weight:600}
+.pl-tiles{display:flex;gap:16px;margin:4px 0 12px}
+.pl-tiles div{flex:1;border-top:2px solid var(--line);padding-top:6px}
+.pl-tiles b{display:block;font:600 30px/1 var(--disp)}
+.pl-tiles span{font-size:13px;color:var(--ink2)}
+.glist{display:flex;flex-direction:column;max-height:330px;overflow:auto;margin:0;padding:0;list-style:none}
+.glist li{display:grid;grid-template-columns:52px 1fr 92px 28px;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line);font-size:14px}
+.glist .opp{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.glist .mb{display:flex;height:12px}.glist .mb i{display:block;height:100%;margin-left:2px}.glist .mb i:first-child{margin-left:0}.glist .mb i:last-child{border-radius:0 3px 3px 0}
+.glist .gv{text-align:right;font-weight:600}
+.empty{color:var(--ink2);padding:12px 0}
+</style>
+<section class="grid2">
+  <div class="card" id="scorersCard">
+    <div class="hd"><h2 id="scTitle">Top scorers</h2>
+      <div class="seg" role="group" aria-label="Ranking metric" id="metricSeg">
+        <button type="button" data-metric="korfs" aria-pressed="true">Korfs</button>
+        <button type="button" data-metric="apps" aria-pressed="false">Apps</button>
+      </div>
+    </div>
+    <p class="note" id="scNote"></p>
+    <div class="legend" id="scLegend"></div>
+    <div class="bars" id="scBars"></div>
+  </div>
+  <div class="card" id="playerCard"></div>
+</section>
+
+<style>
+.tl{display:grid;grid-template-columns:30px 1fr;gap:6px;min-width:520px}
+.tl-scroll{overflow-x:auto;padding:10px 0 4px}
+.yax{position:relative;height:220px;font-size:12px;color:var(--ink2)}
+.yax span{position:absolute;right:0;transform:translateY(50%)}
+.plot{position:relative;height:220px;border-bottom:1px solid var(--ink2)}
+.gl{position:absolute;left:0;right:0;border-top:1px solid var(--line)}
+.cols{position:absolute;inset:0;display:flex;gap:6px;padding:0 4px}
+.col{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;cursor:default;position:relative}
+.col .b{width:100%;max-width:26px;border-radius:4px 4px 0 0;min-height:2px}
+.col .mx{position:absolute;font-size:12px;font-weight:600;transform:translateY(-3px)}
+.col:hover .b,.col:focus-visible .b{filter:brightness(1.12)}
+.xl{display:flex;gap:6px;padding:0 4px;margin-top:4px}
+.xl div{flex:1;min-width:0;text-align:center;font-size:12px;line-height:1.15;color:var(--ink2)}
+.xl b{display:block;color:var(--ink);font-weight:600;font-size:13px}
+.tblwrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:7px 10px;text-align:right;border-top:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child,th.l,td.l{text-align:left}
+thead th{border-top:0;border-bottom:2px solid var(--ink);font-weight:600;color:var(--ink2);font-size:13px}
+thead th button{background:none;border:0;padding:0;cursor:pointer;font-weight:600;color:inherit;font-size:13px}
+thead th[aria-sort] button{color:var(--ink)}
+tbody tr.pr{cursor:pointer}tbody tr.pr:hover{background:var(--soft)}tbody tr[aria-current="true"]{background:var(--soft);box-shadow:inset 3px 0 0 var(--ink)}
+</style>
+<section class="card" id="tlCard">
+  <div class="hd"><h2>Korfs per game</h2>
+    <div class="seg" role="group" aria-label="Timeline view" id="tlSeg">
+      <button type="button" data-tl="chart" aria-pressed="true">Chart</button>
+      <button type="button" data-tl="table" aria-pressed="false">Table</button>
+    </div>
+  </div>
+  <div class="legend" id="tlLegend"></div>
+  <div id="tlBody"></div>
+</section>
+
+<style>
+.mix{display:flex;flex-direction:column;gap:12px}
+.mrow{display:grid;grid-template-columns:88px minmax(0,1fr);gap:6px 12px;align-items:center}
+@media (max-width:560px){.mrow{grid-template-columns:minmax(0,1fr)}.mrow .tx{grid-column:1}}
+.mrow .tr{display:flex;height:22px}.mrow .sg{height:100%;margin-left:2px}.mrow .sg:first-child{margin-left:0}.mrow .sg:last-child{border-radius:0 4px 4px 0}
+.mrow .tx{grid-column:2;font-size:13px;color:var(--ink2)}
+.mrow .tx b{color:var(--ink);font-weight:600}
+.mrow .tx span{margin-right:14px;display:inline-block}
+</style>
+<section class="card">
+  <div class="hd"><h2>How korfs are scored</h2></div>
+  <div class="legend" id="mixLegend"></div>
+  <div class="mix" id="mixBody"></div>
+</section>
+
+<style>
+.tools{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.tools input[type=search]{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-width:180px}
+.tools label{font-size:14px;color:var(--ink2);display:flex;gap:6px;align-items:center}
+</style>
+<section class="card" id="seasonsCard" hidden>
+  <div class="hd"><h2>Seasons</h2></div>
+  <p class="note">Select a season to filter the whole page. Follows the team filter.</p>
+  <div class="tblwrap"><table id="stable"></table></div>
+</section>
+<section class="card">
+  <div class="hd"><h2>All players</h2>
+    <div class="tools">
+      <input type="search" id="q" placeholder="Find a player" aria-label="Find a player">
+      <label><input type="checkbox" id="zero"> Include players with no apps</label>
+    </div>
+  </div>
+  <div class="tblwrap"><table id="ptable"></table></div>
+  <p class="note" id="ptNote" style="margin-top:10px"></p>
+</section>
+</div>
+<section class="card" id="dataCard">
+  <div class="hd"><h2>Data</h2>
+    <label class="btn" for="file">Add or update from CSV<input id="file" type="file" accept=".csv,text/csv" multiple style="display:none"></label>
+  </div>
+  <p class="note" id="dataNote"></p>
+  <p class="msg" id="msg" role="status" aria-live="polite"></p>
+  <details><summary>CSV format</summary>
+    <p>One row per player per game they played. Drag files onto the page or use the button. A file replaces any season it contains and leaves other seasons alone, so keep one file per season or one file for all.</p>
+    <pre>season,team,game_no,date,opponent,player,played,open_play,penalties,free_passes
+2026/27,Titans 1,1,2027-01-17,STORM 1,Craig,1,2,0,0</pre>
+    <p>Columns: <code>date</code> is optional (YYYY-MM-DD or d/m/yyyy); without it games are numbered. <code>played</code> is 1 for a player who played. Korf columns are counts. Same player name means same player across seasons.</p>
+  </details>
+</section>
+<p class="note">Apps are matches played. A korf is a goal. A game between two Titans teams appears once on each side.</p>
+</main>
+<div class="dropnote" aria-hidden="true">Drop CSV files to load them</div>
+<div id="tip" role="tooltip" hidden></div>
+<style>
+#tip{position:fixed;z-index:10;pointer-events:none;background:var(--ink);color:var(--card);padding:8px 10px;border-radius:8px;font-size:13px;line-height:1.4;max-width:260px;white-space:pre-line;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+</style>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fd=iso=>new Date(iso+'T00:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short'});
+const TYPES=[['open','Open play','c-open'],['pen','Penalties','c-pen'],['fp','Free passes','c-fp']];
+const REQ=['season','team','game_no','opponent','player','played','open_play','penalties','free_passes'];
+const S={season:'',team:'all',metric:'korfs',sel:null,q:'',zero:false,sort:'k',dir:-1,tl:'chart'};
+let RAW=[],PL=[],MA=[],R=[],SEASONS=[],TEAMS=[],SRC='';
+
+/* ---------- CSV ---------- */
+function parseCSV(text){
+  if(text.charCodeAt(0)===0xFEFF)text=text.slice(1);
+  const out=[];let row=[],f='',q=false;
+  for(let i=0;i<text.length;i++){const c=text[i];
+    if(q){if(c==='"'){if(text[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
+    else if(c==='"')q=true;
+    else if(c===','){row.push(f);f=''}
+    else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(f);f='';if(row.some(x=>x.trim()!==''))out.push(row);row=[]}
+    else f+=c}
+  row.push(f);if(row.some(x=>x.trim()!==''))out.push(row);
+  return out;
+}
+function toRows(text){
+  const t=parseCSV(text);if(!t.length)throw new Error('The file is empty.');
+  const head=t[0].map(h=>h.trim().toLowerCase().replace(/\s+/g,'_'));
+  const miss=REQ.filter(c=>!head.includes(c));
+  if(miss.length)throw new Error(`Missing column${miss.length>1?'s':''}: ${miss.join(', ')}. The first row must be the column names.`);
+  const ix=Object.fromEntries(head.map((h,i)=>[h,i]));
+  const byKey=new Map();let bad=0,dupes=0;
+  t.slice(1).forEach(r=>{
+    const g=c=>(r[ix[c]]??'').trim();
+    const season=g('season'),team=g('team'),player=g('player'),game=parseInt(g('game_no'),10);
+    const n=c=>{const v=Number(g(c)||0);return Number.isFinite(v)&&v>=0?Math.round(v):NaN};
+    const played=n('played'),open=n('open_play'),pen=n('penalties'),fp=n('free_passes');
+    if(!season||!team||!player||!Number.isFinite(game)||[played,open,pen,fp].some(Number.isNaN)){bad++;return}
+    let date=ix.date!=null?g('date'):'';
+    if(date&&!/^\d{4}-\d{2}-\d{2}$/.test(date)){const m=date.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/);date=m?`${m[3].length===2?'20'+m[3]:m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`:''}
+    const row={season,team,game,date,opp:g('opponent'),player,played:(played>0||open+pen+fp>0)?1:0,open,pen,fp};
+    const k=[season,team,game,player].join('|');if(byKey.has(k))dupes++;byKey.set(k,row);
+  });
+  return {rows:[...byKey.values()],bad,dupes};
+}
+function upsert(rows){const s=new Set(rows.map(r=>r.season));RAW=RAW.filter(r=>!s.has(r.season)).concat(rows);return [...s].sort()}
+function build(){
+  const pm=new Map(),mm=new Map();PL=[];MA=[];R=[];
+  RAW.forEach(r=>{
+    let p=pm.get(r.player);if(!p){p={id:PL.length+1,name:r.player};pm.set(r.player,p);PL.push(p)}
+    const mk=[r.season,r.team,r.game].join('|');let m=mm.get(mk);
+    if(!m){m={id:MA.length+1,season:r.season,team:r.team,game:r.game,date:r.date,opp:r.opp};mm.set(mk,m);MA.push(m)}
+    else{if(!m.date&&r.date)m.date=r.date;if(!m.opp&&r.opp)m.opp=r.opp}
+    R.push({m,p,player:p.id,match:m.id,played:r.played,open:r.open,pen:r.pen,fp:r.fp,k:r.open+r.pen+r.fp});
+  });
+  SEASONS=[...new Set(MA.map(m=>m.season))].sort();TEAMS=[...new Set(MA.map(m=>m.team))].sort();
+}
+
+/* ---------- helpers ---------- */
+const tc=t=>'t'+(Math.min(Math.max(TEAMS.indexOf(t),0),3)+1);
+const short=t=>t.replace(/^Titans\s*/i,'T');
+const mlabel=m=>m.date?fd(m.date):'G'+m.game;
+const inSeason=m=>S.season==='all'||m.season===S.season;
+const inTeam=m=>S.team==='all'||m.team===S.team;
+const rows=()=>R.filter(r=>inSeason(r.m)&&inTeam(r.m));
+const games=()=>MA.filter(m=>inSeason(m)&&inTeam(m)).sort(cmpM);
+function cmpM(a,b){return a.season.localeCompare(b.season)||((a.date&&b.date)?a.date.localeCompare(b.date):a.game-b.game)||a.game-b.game||a.team.localeCompare(b.team)}
+const per=(k,a)=>a?(k/a).toFixed(2):'–';
+function agg(rs){
+  const o=new Map(PL.map(p=>[p.id,{id:p.id,name:p.name,apps:0,at:{},k:0,open:0,pen:0,fp:0}]));
+  rs.forEach(r=>{if(!r.played)return;const a=o.get(r.player);a.apps++;a.at[r.m.team]=(a.at[r.m.team]||0)+1;a.k+=r.k;a.open+=r.open;a.pen+=r.pen;a.fp+=r.fp});
+  return [...o.values()];
+}
+
+/* ---------- render ---------- */
+function renderHead(){
+  const sel=$('season');
+  sel.innerHTML=[...SEASONS].reverse().map(s=>`<option value="${esc(s)}">${esc(s)}</option>`).join('')+(SEASONS.length>1?'<option value="all">All seasons</option>':'');
+  sel.value=S.season;sel.hidden=SEASONS.length<2;
+  $('teamSeg').innerHTML=[['all','Both teams'],...TEAMS.map(t=>[t,t])].map(([v,l])=>`<button type="button" data-team="${esc(v)}" aria-pressed="${S.team===v}">${v==='all'?'':`<span class="dot ${tc(v)}"></span>`}${esc(l)}</button>`).join('');
+  $('teamSeg').hidden=TEAMS.length<2;
+  const g=games(),dated=g.filter(m=>m.date).map(m=>m.date).sort();
+  const when=S.season!=='all'&&dated.length?(dated[0]===dated[dated.length-1]?`, ${fd(dated[0])}`:`, ${fd(dated[0])} to ${fd(dated[dated.length-1])}`):'';
+  $('sub').textContent=`${S.season==='all'?'All seasons':S.season}: ${g.length} team games${when}`;
+}
+function renderTiles(){
+  const rs=rows(),g=games().length,k=rs.reduce((s,r)=>s+r.k,0),pl=new Set(rs.filter(r=>r.played).map(r=>r.player)).size;
+  $('tiles').innerHTML=[[g,'Team games'],[k,'Korfs scored'],[g?(k/g).toFixed(1):'–','Korfs per game'],[pl,'Players used']].map(([n,l])=>`<div class="tile"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('');
+}
+function renderScorers(){
+  const A=agg(rows()),key=S.metric==='korfs'?'k':'apps';
+  A.sort((a,b)=>b[key]-a[key]||b.apps-a.apps||a.name.localeCompare(b.name));
+  const cut=A.length?A[Math.min(9,A.length-1)][key]:0;
+  const top=A.filter((a,i)=>a[key]>0&&(i<10||a[key]>=cut)).slice(0,14);
+  $('scTitle').textContent=S.metric==='korfs'?'Top scorers':'Most appearances';
+  $('scNote').textContent='Top 10, ties included. Select a player to see every game.';
+  $('scLegend').innerHTML=S.metric==='korfs'?TYPES.map(t=>`<span><i class="dot ${t[2]}"></i>${t[1]}</span>`).join(''):'<span><i class="dot c-bar"></i>Matches played</span>';
+  document.querySelectorAll('#metricSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.metric==S.metric));
+  const max=Math.max(1,...top.map(a=>a[key]));
+  $('scBars').innerHTML=top.map(a=>{
+    const segs=S.metric==='korfs'?TYPES.filter(t=>a[t[0]]>0).map(t=>`<div class="sg ${t[2]}" style="width:calc(${a[t[0]]/max*100}% - 2px)"></div>`).join(''):`<div class="sg c-bar" style="width:${a.apps/max*100}%"></div>`;
+    const tip=S.metric==='korfs'?`${a.name}: ${a.k} korfs in ${a.apps} apps\nOpen play ${a.open}, penalties ${a.pen}, free passes ${a.fp}`:`${a.name}: ${a.apps} apps\n${TEAMS.filter(t=>a.at[t]).map(t=>`${t} ${a.at[t]}`).join(', ')}`;
+    return `<div class="brow" tabindex="0" role="button" data-pid="${a.id}" data-tip="${esc(tip)}" ${a.id===S.sel?'aria-current="true"':''} aria-label="${esc(tip.replace(/\n/g,'. '))}"><span class="nm">${esc(a.name)}</span><div class="tr">${segs}</div><span class="v">${a[key]}</span></div>`;
+  }).join('')||'<div class="empty">No data for this filter.</div>';
+}
+function renderPlayer(){
+  const p=PL.find(x=>x.id===S.sel);
+  if(!p){$('playerCard').innerHTML='<div class="empty">Select a player.</div>';return}
+  const rs=rows().filter(r=>r.player===S.sel&&r.played).sort((a,b)=>cmpM(a.m,b.m));
+  const k=rs.reduce((s,r)=>s+r.k,0),o=rs.reduce((s,r)=>s+r.open,0),pe=rs.reduce((s,r)=>s+r.pen,0),f=rs.reduce((s,r)=>s+r.fp,0);
+  const mx=Math.max(3,...rs.map(r=>r.k)),multi=S.season==='all';
+  const li=rs.map(r=>{
+    const bar=TYPES.filter(t=>r[t[0]]>0).map(t=>`<i class="${t[2]}" style="width:calc(${r[t[0]]/mx*100}% - 2px)"></i>`).join('');
+    const tip=`${r.m.season}, ${mlabel(r.m)}: ${r.m.team} v ${r.m.opp}\nOpen play ${r.open}, penalties ${r.pen}, free passes ${r.fp}`;
+    return `<li data-tip="${esc(tip)}" tabindex="0"><span>${mlabel(r.m)}${multi?`<br><small style="color:var(--ink2)">${esc(r.m.season)}</small>`:''}</span><span class="opp"><i class="dot ${tc(r.m.team)}"></i>${esc(r.m.opp)}</span><div class="mb">${bar}</div><span class="gv">${r.k}</span></li>`}).join('');
+  $('playerCard').innerHTML=`<div class="hd"><h2>${esc(p.name)}</h2></div>
+    <div class="pl-tiles"><div><b>${rs.length}</b><span>Apps</span></div><div><b>${k}</b><span>Korfs</span></div><div><b>${per(k,rs.length)}</b><span>Per app</span></div></div>
+    <p class="note">Open play ${o}, penalties ${pe}, free passes ${f}${S.team==='all'?'':' ('+esc(S.team)+' only)'}</p>
+    ${rs.length?`<ul class="glist">${li}</ul>`:'<div class="empty">No games for this filter.</div>'}`;
+}
+function renderTimeline(){
+  const gs=games(),rs=rows();
+  const tot=m=>{const x=rs.filter(r=>r.match===m.id);return{m,k:x.reduce((s,r)=>s+r.k,0),n:x.filter(r=>r.played).length,o:x.reduce((s,r)=>s+r.open,0),p:x.reduce((s,r)=>s+r.pen,0),f:x.reduce((s,r)=>s+r.fp,0)}};
+  const D=gs.map(tot),teams=TEAMS.filter(t=>S.team==='all'||t===S.team);
+  $('tlLegend').innerHTML=teams.map(t=>`<span><i class="dot ${tc(t)}"></i>${esc(t)}</span>`).join('');
+  document.querySelectorAll('#tlSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tl==S.tl));
+  if(!D.length){$('tlBody').innerHTML='<div class="empty">No games for this filter.</div>';return}
+  const multi=S.season==='all';
+  if(S.tl==='table'){
+    $('tlBody').innerHTML=`<div class="tblwrap"><table><thead><tr>${multi?'<th class="l">Season</th>':''}<th class="l">Game</th><th class="l">Team</th><th class="l">Opponent</th><th>Players</th><th>Korfs</th><th>Open</th><th>Pens</th><th>Free</th></tr></thead><tbody>${D.map(d=>`<tr>${multi?`<td class="l">${esc(d.m.season)}</td>`:''}<td class="l">${mlabel(d.m)}</td><td class="l"><i class="dot ${tc(d.m.team)}"></i>${esc(d.m.team)}</td><td class="l">${esc(d.m.opp)}</td><td>${d.n}</td><td><b>${d.k}</b></td><td>${d.o}</td><td>${d.p}</td><td>${d.f}</td></tr>`).join('')}</tbody></table></div>`;
+    return;
+  }
+  const mxv=Math.max(5,...D.map(d=>d.k)),step=[1,2,5,10,20,50].find(s=>mxv/s<=4),top=Math.ceil(mxv/step)*step;
+  const ticks=[];for(let v=0;v<=top;v+=step)ticks.push(v);
+  const maxK=Math.max(...D.map(d=>d.k));let labelled=false;
+  const groups=[...new Set(D.map(d=>d.m.season))];
+  $('tlBody').innerHTML=groups.map(se=>{
+    const Dg=D.filter(d=>d.m.season===se);
+    const cols=Dg.map(d=>{
+      const lab=d.k===maxK&&!labelled?(labelled=true,`<span class="mx" style="bottom:${d.k/top*100}%">${d.k}</span>`):'';
+      const tip=`${se}, ${mlabel(d.m)}: ${d.m.team} v ${d.m.opp}\n${d.k} korfs, ${d.n} players\nOpen play ${d.o}, penalties ${d.p}, free passes ${d.f}`;
+      return `<div class="col" tabindex="0" data-tip="${esc(tip)}" aria-label="${esc(tip.replace(/\n/g,'. '))}">${lab}<div class="b ${tc(d.m.team)}" style="height:${d.k/top*100}%"></div></div>`}).join('');
+    const xl=Dg.map(d=>{if(d.m.date){const dt=new Date(d.m.date+'T00:00:00');return `<div><b>${dt.getDate()}</b>${dt.toLocaleDateString('en-GB',{month:'short'})}</div>`}return `<div><b>${d.m.game}</b>${esc(short(d.m.team))}</div>`}).join('');
+    return `${groups.length>1?`<div class="tlh">${esc(se)}</div>`:''}<div class="tl-scroll"><div class="tl"><div class="yax">${ticks.map(v=>`<span style="bottom:${v/top*100}%">${v}</span>`).join('')}</div>
+    <div><div class="plot">${ticks.slice(1).map(v=>`<div class="gl" style="bottom:${v/top*100}%"></div>`).join('')}<div class="cols">${cols}</div></div><div class="xl">${xl}</div></div></div></div>`}).join('');
+}
+function renderMix(){
+  const rs=rows(),teams=TEAMS.filter(t=>S.team==='all'||t===S.team);
+  $('mixLegend').innerHTML=TYPES.map(t=>`<span><i class="dot ${t[2]}"></i>${t[1]}</span>`).join('');
+  const T=teams.map(t=>{const x=rs.filter(r=>r.m.team===t);return{t,o:x.reduce((s,r)=>s+r.open,0),p:x.reduce((s,r)=>s+r.pen,0),f:x.reduce((s,r)=>s+r.fp,0)}});
+  const max=Math.max(1,...T.map(d=>d.o+d.p+d.f));
+  $('mixBody').innerHTML=T.map(d=>{const tot=d.o+d.p+d.f,pc=v=>tot?Math.round(v/tot*100)+'%':'–';
+    const seg=[['o','c-open'],['p','c-pen'],['f','c-fp']].filter(s=>d[s[0]]>0).map(s=>`<div class="sg ${s[1]}" style="width:calc(${d[s[0]]/max*100}% - 2px)"></div>`).join('');
+    return `<div class="mrow"><div><i class="dot ${tc(d.t)}"></i><b>${esc(d.t)}</b></div><div class="tr">${seg}</div>
+      <div class="tx"><b>${tot} korfs</b> &nbsp; <span>Open play ${d.o} (${pc(d.o)})</span><span>Penalties ${d.p} (${pc(d.p)})</span><span>Free passes ${d.f} (${pc(d.f)})</span></div></div>`}).join('');
+}
+function renderSeasons(){
+  $('seasonsCard').hidden=SEASONS.length<2;if(SEASONS.length<2)return;
+  const body=[...SEASONS].reverse().map(se=>{
+    const rs=R.filter(r=>r.m.season===se&&inTeam(r.m)),g=MA.filter(m=>m.season===se&&inTeam(m)).length,k=rs.reduce((s,r)=>s+r.k,0);
+    const A=agg(rs).sort((a,b)=>b.k-a.k||a.name.localeCompare(b.name)),pl=A.filter(a=>a.apps).length,t=A[0];
+    return `<tr class="srow" tabindex="0" data-season="${esc(se)}" ${se===S.season?'aria-current="true"':''}><td class="l"><b>${esc(se)}</b></td><td>${g}</td><td>${k}</td><td>${g?(k/g).toFixed(1):'–'}</td><td>${pl}</td><td class="l">${t&&t.k?`${esc(t.name)} (${t.k})`:'–'}</td></tr>`}).join('');
+  $('stable').innerHTML=`<thead><tr><th class="l">Season</th><th>Team games</th><th>Korfs</th><th>Per game</th><th>Players</th><th class="l">Top scorer</th></tr></thead><tbody>${body}</tbody>`;
+}
+function renderTable(){
+  const multiTeam=S.team==='all'&&TEAMS.length>1;
+  const cols=[['name','Player',1],['apps','Apps'],...(multiTeam?TEAMS.map(t=>['at:'+t,short(t)+' apps']):[]),['k','Korfs'],['kpa','Per app'],['open','Open'],['pen','Pens'],['fp','Free']];
+  let A=agg(rows()).map(a=>({...a,kpa:a.apps?a.k/a.apps:-1}));
+  const hidden=A.filter(a=>!a.apps).length;
+  if(!S.zero)A=A.filter(a=>a.apps);
+  const q=S.q.trim().toLowerCase();if(q)A=A.filter(a=>a.name.toLowerCase().includes(q));
+  const val=(a,k)=>k==='name'?a.name:k.startsWith('at:')?(a.at[k.slice(3)]||0):a[k];
+  if(!cols.some(c=>c[0]===S.sort))S.sort='k';
+  A.sort((a,b)=>{const x=S.sort==='name'?a.name.localeCompare(b.name):val(a,S.sort)-val(b,S.sort);return (x*S.dir)||a.name.localeCompare(b.name)});
+  const th=cols.map(([k,l,left])=>`<th ${left?'class="l"':''} ${S.sort===k?`aria-sort="${S.dir>0?'ascending':'descending'}"`:''}><button type="button" data-sort="${esc(k)}">${esc(l)}${S.sort===k?(S.dir>0?' ▲':' ▼'):''}</button></th>`).join('');
+  const tb=A.map(a=>`<tr class="pr" tabindex="0" data-pid="${a.id}" ${a.id===S.sel?'aria-current="true"':''}><td class="l">${esc(a.name)}</td><td>${a.apps}</td>${multiTeam?TEAMS.map(t=>`<td>${a.at[t]||0}</td>`).join(''):''}<td><b>${a.k}</b></td><td>${a.apps?a.kpa.toFixed(2):'–'}</td><td>${a.open}</td><td>${a.pen}</td><td>${a.fp}</td></tr>`).join('');
+  $('ptable').innerHTML=`<thead><tr>${th}</tr></thead><tbody>${tb||`<tr><td class="l" colspan="${cols.length}">No players match.</td></tr>`}</tbody>`;
+  $('ptNote').textContent=S.zero||!hidden?'':`${hidden} players with no apps for this filter are hidden.`;
+}
+function renderData(){
+  const n=RAW.length;
+  $('dataNote').textContent=n?`${SRC?SRC+': ':''}${n} player-game rows across ${SEASONS.length} season${SEASONS.length>1?'s':''} (${SEASONS.join(', ')}). Loaded files stay in this tab only; reloading the page starts again from the bundled file.`:'No data loaded yet.';
+}
+function renderAll(){
+  const has=RAW.length>0;$('app').hidden=!has;$('filters').hidden=!has;
+  renderData();
+  if(!has){$('sub').textContent='No data loaded';return}
+  renderHead();renderTiles();renderScorers();renderPlayer();renderTimeline();renderMix();renderSeasons();renderTable();
+}
+
+/* ---------- state ---------- */
+function ensureState(){
+  if(S.season!=='all'&&!SEASONS.includes(S.season))S.season=SEASONS[SEASONS.length-1]||'';
+  if(S.team!=='all'&&!TEAMS.includes(S.team))S.team='all';
+  const A=agg(rows()).sort((a,b)=>b.k-a.k||b.apps-a.apps||a.name.localeCompare(b.name));
+  if(!A.some(a=>a.id===S.sel&&a.apps))S.sel=A.length?A[0].id:null;
+}
+function selByName(name){const p=PL.find(x=>x.name===name);return p?p.id:null}
+
+/* ---------- events ---------- */
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-team],[data-metric],[data-tl],[data-sort],[data-pid],[data-season]');if(!t)return;
+  const keep=PL.find(p=>p.id===S.sel);
+  if(t.dataset.team){S.team=t.dataset.team}
+  else if(t.dataset.metric)S.metric=t.dataset.metric;
+  else if(t.dataset.tl)S.tl=t.dataset.tl;
+  else if(t.dataset.sort){const k=t.dataset.sort;if(S.sort===k)S.dir*=-1;else{S.sort=k;S.dir=k==='name'?1:-1}}
+  else if(t.dataset.season)S.season=t.dataset.season;
+  else if(t.dataset.pid)S.sel=+t.dataset.pid;
+  if(!t.dataset.pid&&!t.dataset.sort&&!t.dataset.metric&&!t.dataset.tl){S.sel=keep?keep.id:null;ensureState()}
+  renderAll();
+});
+document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('[data-pid],[data-season]')){e.preventDefault();e.target.click()}});
+$('season').addEventListener('change',e=>{S.season=e.target.value;ensureState();renderAll()});
+$('q').addEventListener('input',e=>{S.q=e.target.value;renderTable()});
+$('zero').addEventListener('change',e=>{S.zero=e.target.checked;renderTable()});
+
+/* ---------- loading ---------- */
+function setMsg(t,err){const m=$('msg');m.textContent=t;m.className='msg'+(err?' err':'')}
+async function loadFiles(files){
+  const list=[...files].filter(f=>f);if(!list.length)return;
+  const notes=[],added=[];
+  for(const f of list){
+    try{
+      const {rows:rs,bad,dupes}=toRows(await f.text());
+      if(!rs.length)throw new Error('No usable rows found.');
+      const ss=upsert(rs);added.push(...ss);
+      notes.push(`${f.name}: ${rs.length} rows, ${ss.join(', ')}${bad?`, ${bad} rows skipped (missing or non-numeric values)`:''}${dupes?`, ${dupes} duplicate rows (last one kept)`:''}`);
+      SRC=f.name;
+    }catch(err){notes.push(`${f.name}: ${err.message}`);setMsg(notes.join(' | '),true);}
+  }
+  if(!added.length)return;
+  build();
+  S.season=[...new Set(added)].sort().pop();
+  ensureState();renderAll();
+  setMsg('Loaded '+notes.join(' | '),false);
+}
+$('file').addEventListener('change',async e=>{await loadFiles(e.target.files);e.target.value=''});
+let dragN=0;
+addEventListener('dragenter',e=>{if(e.dataTransfer?.types?.includes('Files')){dragN++;document.body.classList.add('dragging')}});
+addEventListener('dragleave',()=>{dragN=Math.max(0,dragN-1);if(!dragN)document.body.classList.remove('dragging')});
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',async e=>{e.preventDefault();dragN=0;document.body.classList.remove('dragging');await loadFiles(e.dataTransfer.files)});
+
+/* ---------- tooltip ---------- */
+const tip=$('tip');
+function showTip(el,x,y){tip.textContent=el.dataset.tip;tip.hidden=false;const w=tip.offsetWidth,h=tip.offsetHeight;
+  tip.style.left=Math.max(8,Math.min(innerWidth-w-8,x+12))+'px';tip.style.top=(y-h-12<8?y+16:y-h-12)+'px'}
+document.addEventListener('mouseover',e=>{const el=e.target.closest('[data-tip]');if(el)showTip(el,e.clientX,e.clientY)});
+document.addEventListener('mousemove',e=>{const el=e.target.closest('[data-tip]');if(el)showTip(el,e.clientX,e.clientY);else tip.hidden=true});
+document.addEventListener('focusin',e=>{const el=e.target.closest('[data-tip]');if(el){const r=el.getBoundingClientRect();showTip(el,r.left+r.width/2,r.top)}});
+document.addEventListener('focusout',()=>{tip.hidden=true});
+document.addEventListener('scroll',()=>{tip.hidden=true},true);
+
+/* ---------- boot ---------- */
+async function start(saved){
+  Object.assign(S,saved||{});
+  $('q').value=S.q;$('zero').checked=S.zero;
+  try{
+    const res=await fetch('stats.csv',{cache:'no-store'});
+    if(!res.ok)throw new Error('HTTP '+res.status);
+    const {rows:rs,bad}=toRows(await res.text());
+    upsert(rs);SRC='stats.csv';build();
+    if(bad)setMsg(`${bad} rows in stats.csv were skipped (missing or non-numeric values).`,true);
+  }catch(err){
+    setMsg(`Could not load stats.csv (${err.message}). Use “Add or update from CSV”, or drop a CSV file on the page.`,true);
+  }
+  ensureState();renderAll();
+  window.claude?.hot?.snapshot?.(()=>({...S}));
+}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+
+</script>
+</body>
+</html>
