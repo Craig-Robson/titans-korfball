@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Titans stats</title>
-<meta name="claude:search" content="Interactive korfball statistics dashboard for the Titans teams across several seasons. It reads a CSV file of player appearances and korfs, and more season CSVs can be loaded from your computer. Filter by season and team, rank top scorers, see korfs per game, the open play, penalty and free pass mix, and open any player for a game-by-game breakdown. Similar to a club stats centre.">
+<meta name="claude:search" content="Interactive korfball statistics dashboard for the Titans teams across several seasons. It reads bundled CSV data of player appearances and korfs. Filter by season and team, rank top scorers, see korfs per game, the open play, penalty and free pass mix, and open any player for a game-by-game breakdown. Similar to a club stats centre.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -52,11 +52,6 @@ select{font-weight:500}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .tlh{font:600 16px var(--disp);margin:14px 0 4px;color:var(--ink2);letter-spacing:.02em}
 .srow{cursor:pointer}.srow:hover{background:var(--soft)}
-.dropnote{display:none}.dragging .dropnote{display:flex;position:fixed;inset:0;z-index:20;background:color-mix(in srgb,var(--bg) 85%,transparent);align-items:center;justify-content:center;font:600 30px var(--disp);border:3px dashed var(--ink2);margin:12px;border-radius:14px}
-.msg{margin:10px 0 0;font-size:14px}.msg.err{color:var(--err)}
-details{margin-top:10px;font-size:14px;color:var(--ink2)}details summary{cursor:pointer;color:var(--ink)}
-code,pre{font:13px/1.5 ui-monospace,Menlo,Consolas,monospace}
-pre{background:var(--soft);padding:10px;border-radius:8px;overflow-x:auto;margin:8px 0}
 </style>
 <style>
 .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
@@ -181,22 +176,8 @@ tbody tr.pr{cursor:pointer}tbody tr.pr:hover{background:var(--soft)}tbody tr[ari
   <p class="note" id="ptNote" style="margin-top:10px"></p>
 </section>
 </div>
-<section class="card" id="dataCard">
-  <div class="hd"><h2>Data</h2>
-    <label class="btn" for="file">Add or update from CSV<input id="file" type="file" accept=".csv,text/csv" multiple style="display:none"></label>
-  </div>
-  <p class="note" id="dataNote"></p>
-  <p class="msg" id="msg" role="status" aria-live="polite"></p>
-  <details><summary>CSV format</summary>
-    <p>One row per player per game they played. Drag files onto the page or use the button. A file replaces any season it contains and leaves other seasons alone, so keep one file per season or one file for all.</p>
-    <pre>season,team,game_no,date,opponent,player,played,open_play,penalties,free_passes
-2026/27,Titans 1,1,2027-01-17,STORM 1,Craig,1,2,0,0</pre>
-    <p>Columns: <code>date</code> is optional (YYYY-MM-DD or d/m/yyyy); without it games are numbered. <code>played</code> is 1 for a player who played. Korf columns are counts. Same player name means same player across seasons.</p>
-  </details>
-</section>
 <p class="note">Apps are matches played. A korf is a goal. A game between two Titans teams appears once on each side.</p>
 </main>
-<div class="dropnote" aria-hidden="true">Drop CSV files to load them</div>
 <div id="tip" role="tooltip" hidden></div>
 <style>
 #tip{position:fixed;z-index:10;pointer-events:none;background:var(--ink);color:var(--card);padding:8px 10px;border-radius:8px;font-size:13px;line-height:1.4;max-width:260px;white-space:pre-line;box-shadow:0 4px 14px rgba(0,0,0,.25)}
@@ -377,13 +358,8 @@ function renderTable(){
   $('ptable').innerHTML=`<thead><tr>${th}</tr></thead><tbody>${tb||`<tr><td class="l" colspan="${cols.length}">No players match.</td></tr>`}</tbody>`;
   $('ptNote').textContent=S.zero||!hidden?'':`${hidden} players with no apps for this filter are hidden.`;
 }
-function renderData(){
-  const n=RAW.length;
-  $('dataNote').textContent=n?`${SRC?SRC+': ':''}${n} player-game rows across ${SEASONS.length} season${SEASONS.length>1?'s':''} (${SEASONS.join(', ')}). Loaded files stay in this tab only; reloading the page starts again from the bundled file.`:'No data loaded yet.';
-}
 function renderAll(){
   const has=RAW.length>0;$('app').hidden=!has;$('filters').hidden=!has;
-  renderData();
   if(!has){$('sub').textContent='No data loaded';return}
   renderHead();renderTiles();renderScorers();renderPlayer();renderTimeline();renderMix();renderSeasons();renderTable();
 }
@@ -416,31 +392,6 @@ $('q').addEventListener('input',e=>{S.q=e.target.value;renderTable()});
 $('zero').addEventListener('change',e=>{S.zero=e.target.checked;renderTable()});
 
 /* ---------- loading ---------- */
-function setMsg(t,err){const m=$('msg');m.textContent=t;m.className='msg'+(err?' err':'')}
-async function loadFiles(files){
-  const list=[...files].filter(f=>f);if(!list.length)return;
-  const notes=[],added=[];
-  for(const f of list){
-    try{
-      const {rows:rs,bad,dupes}=toRows(await f.text());
-      if(!rs.length)throw new Error('No usable rows found.');
-      const ss=upsert(rs);added.push(...ss);
-      notes.push(`${f.name}: ${rs.length} rows, ${ss.join(', ')}${bad?`, ${bad} rows skipped (missing or non-numeric values)`:''}${dupes?`, ${dupes} duplicate rows (last one kept)`:''}`);
-      SRC=f.name;
-    }catch(err){notes.push(`${f.name}: ${err.message}`);setMsg(notes.join(' | '),true);}
-  }
-  if(!added.length)return;
-  build();
-  S.season=[...new Set(added)].sort().pop();
-  ensureState();renderAll();
-  setMsg('Loaded '+notes.join(' | '),false);
-}
-$('file').addEventListener('change',async e=>{await loadFiles(e.target.files);e.target.value=''});
-let dragN=0;
-addEventListener('dragenter',e=>{if(e.dataTransfer?.types?.includes('Files')){dragN++;document.body.classList.add('dragging')}});
-addEventListener('dragleave',()=>{dragN=Math.max(0,dragN-1);if(!dragN)document.body.classList.remove('dragging')});
-addEventListener('dragover',e=>e.preventDefault());
-addEventListener('drop',async e=>{e.preventDefault();dragN=0;document.body.classList.remove('dragging');await loadFiles(e.dataTransfer.files)});
 
 /* ---------- tooltip ---------- */
 const tip=$('tip');
@@ -459,11 +410,10 @@ async function start(saved){
   try{
     const res=await fetch('stats.csv',{cache:'no-store'});
     if(!res.ok)throw new Error('HTTP '+res.status);
-    const {rows:rs,bad}=toRows(await res.text());
+    const {rows:rs}=toRows(await res.text());
     upsert(rs);SRC='stats.csv';build();
-    if(bad)setMsg(`${bad} rows in stats.csv were skipped (missing or non-numeric values).`,true);
   }catch(err){
-    setMsg(`Could not load stats.csv (${err.message}). Use “Add or update from CSV”, or drop a CSV file on the page.`,true);
+    console.error(`Could not load stats.csv (${err.message}).`);
   }
   ensureState();renderAll();
   window.claude?.hot?.snapshot?.(()=>({...S}));
