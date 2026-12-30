@@ -126,6 +126,7 @@
   </style>
   <section class="card" id="tlCard">
   <div class="hd"><h2>Korfs per game</h2>
+  <label for="gameGroup">Group by <select id="gameGroup"><option value="date">Date / match</option><option value="club">Opposition club</option><option value="team">Opposition team</option></select></label>
   <div class="seg" role="group" aria-label="Timeline view" id="tlSeg">
   <button type="button" data-tl="chart" aria-pressed="true">Chart</button>
   <button type="button" data-tl="table" aria-pressed="false">Table</button>
@@ -190,6 +191,7 @@
   </div><!-- player panel -->
   </div>
   <p class="note">Apps are matches played. A korf is a goal. A game between two Titans teams appears once on each side.</p>
+  <p class="note">For the season 23/24 only there was only one club team, and no breakdown of how korfs were scored is available.</p>
   </main>
   <div id="tip" role="tooltip" hidden></div>
   <style>
@@ -201,7 +203,7 @@
   const fd=iso=>new Date(iso+'T00:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short'});
   const TYPES=[['open','Open play','c-open'],['pen','Penalties','c-pen'],['fp','Free passes','c-fp']];
   const REQ=['season','team','game_no','opponent','player','played','open_play','penalties','free_passes'];
-  const S={tab:'general',season:'',team:'all',metric:'korfs',sel:null,q:'',zero:false,sort:'k',dir:-1,tl:'chart'};
+  const S={tab:'general',season:'',team:'all',metric:'korfs',sel:null,q:'',zero:false,sort:'k',dir:-1,tl:'chart',gameGroup:'date'};
   let RAW=[],PL=[],MA=[],R=[],SEASONS=[],TEAMS=[],SRC='';
   
   /* ---------- CSV ---------- */
@@ -319,6 +321,27 @@
   $('tlLegend').innerHTML=teams.map(t=>`<span><i class="dot ${tc(t)}"></i>${esc(t)}</span>`).join('');
   document.querySelectorAll('#tlSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tl==S.tl));
   if(!D.length){$('tlBody').innerHTML='<div class="empty">No games for this filter.</div>';return}
+  $('gameGroup').value=S.gameGroup;
+  if(S.gameGroup==='club'||S.gameGroup==='team'){
+    // Strip the trailing squad number, e.g. UNI 1 and UNI 2 become UNI.
+    const club=name=>(name||'Unknown').trim().replace(/\s+\d+$/,'').trim().toUpperCase();
+    const by=new Map();
+    D.forEach(d=>{
+      const name=S.gameGroup==='team'?(d.m.opp||'Unknown').trim().toUpperCase():club(d.m.opp);
+      if(!by.has(name))by.set(name,{name,g:0,k:0,o:0,p:0,f:0,teams:new Set(),opponents:new Set()});
+      const a=by.get(name);a.g++;a.k+=d.k;a.o+=d.o;a.p+=d.p;a.f+=d.f;
+      a.teams.add(d.m.team);a.opponents.add(d.m.opp);
+    });
+    const A=[...by.values()].sort((a,b)=>b.k-a.k||a.name.localeCompare(b.name));
+    $('tlLegend').innerHTML=`<span>Each team appearance in a fixture counts as one team game. ${S.gameGroup==='club'?'Club names combine numbered squads.':'Numbered opposition teams are shown separately.'}</span>`;
+    if(S.tl==='table'){
+      $('tlBody').innerHTML=`<div class="tblwrap"><table><thead><tr><th class="l">Opposition ${S.gameGroup==='club'?'club':'team'}</th><th>Team games</th><th>Korfs</th><th>Per game</th><th>Open</th><th>Pens</th><th>Free</th></tr></thead><tbody>${A.map(a=>`<tr><td class="l">${esc(a.name)}</td><td>${a.g}</td><td><b>${a.k}</b></td><td>${(a.k/a.g).toFixed(1)}</td><td>${a.o}</td><td>${a.p}</td><td>${a.f}</td></tr>`).join('')}</tbody></table></div>`;
+    }else{
+      const max=Math.max(1,...A.map(a=>a.k));
+      $('tlBody').innerHTML=`<p class="note">Total korfs against each opposition ${S.gameGroup==='club'?'club':'team'}. Select Table for korfs per game and scoring types.</p><div class="bars">`+A.map(a=>`<div class="brow" style="grid-template-columns:minmax(90px,140px) 1fr 45px;cursor:default" title="${esc(a.g+' team games; '+(a.k/a.g).toFixed(1)+' korfs per game; squads: '+[...a.opponents].join(', '))}"><span class="nm">${esc(a.name)}</span><div class="tr"><div class="sg c-bar" style="width:${a.k/max*100}%"></div></div><span class="v">${a.k}</span></div>`).join('')+'</div>';
+    }
+    return;
+  }
   const multi=S.season==='all';
   if(S.tl==='table'){
   $('tlBody').innerHTML=`<div class="tblwrap"><table><thead><tr>${multi?'<th class="l">Season</th>':''}<th class="l">Game</th><th class="l">Team</th><th class="l">Opponent</th><th>Players</th><th>Korfs</th><th>Open</th><th>Pens</th><th>Free</th></tr></thead><tbody>${D.map(d=>`<tr>${multi?`<td class="l">${esc(d.m.season)}</td>`:''}<td class="l">${mlabel(d.m)}</td><td class="l"><i class="dot ${tc(d.m.team)}"></i>${esc(d.m.team)}</td><td class="l">${esc(d.m.opp)}</td><td>${d.n}</td><td><b>${d.k}</b></td><td>${d.o}</td><td>${d.p}</td><td>${d.f}</td></tr>`).join('')}</tbody></table></div>`;
@@ -422,6 +445,7 @@
   });
   document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('[data-pid],[data-season]')){e.preventDefault();e.target.click()}});
   $('season').addEventListener('change',e=>{S.season=e.target.value;ensureState();renderAll()});
+  $('gameGroup').addEventListener('change',e=>{S.gameGroup=e.target.value;renderTimeline()});
   $('q').addEventListener('input',e=>{S.q=e.target.value;renderTable()});
   $('zero').addEventListener('change',e=>{S.zero=e.target.checked;renderTable()});
   
