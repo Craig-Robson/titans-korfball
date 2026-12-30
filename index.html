@@ -89,6 +89,14 @@
   .brow .sg{height:100%;margin-left:2px}.brow .sg:first-child{margin-left:0}
   .brow .sg:last-child{border-radius:0 4px 4px 0}
   .brow .v{text-align:right;font-weight:600}
+  .sc-controls{display:flex;flex-wrap:wrap;gap:8px 16px;margin:0 0 12px}
+  .sc-controls label{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--ink2)}
+  .sc-controls select{max-width:150px;padding:5px 8px}
+  .player-picker{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+  .player-picker label{color:var(--ink2);font-size:14px}
+  .player-picker select{flex:1;min-width:150px;max-width:100%}
+  .player-prompt{margin-top:12px!important}
+  .glist li.grouped-player-row{grid-template-columns:minmax(70px,1fr) 52px 92px 28px}
   .pl-tiles{display:flex;gap:16px;margin:4px 0 12px}
   .pl-tiles div{flex:1;border-top:2px solid var(--line);padding-top:6px}
   .pl-tiles b{display:block;font:600 30px/1 var(--disp)}
@@ -171,6 +179,16 @@
   <button type="button" data-metric="apps" aria-pressed="false">Apps</button>
   </div>
   </div>
+  <div class="sc-controls">
+    <label for="scoreType">Score type <select id="scoreType">
+      <option value="all">All korfs</option><option value="open">Open play</option>
+      <option value="pen">Penalties</option><option value="fp">Free passes</option>
+    </select></label>
+    <label for="scRows">Show <select id="scRows">
+      <option value="5">5 players</option><option value="10" selected>10 players</option>
+      <option value="20">20 players</option><option value="all">All players</option>
+    </select></label>
+  </div>
   <p class="note" id="scNote"></p>
   <div class="legend" id="scLegend"></div>
   <div class="bars" id="scBars"></div>
@@ -203,7 +221,7 @@
   const fd=iso=>new Date(iso+'T00:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short'});
   const TYPES=[['open','Open play','c-open'],['pen','Penalties','c-pen'],['fp','Free passes','c-fp']];
   const REQ=['season','team','game_no','opponent','player','played','open_play','penalties','free_passes'];
-  const S={tab:'general',season:'',team:'all',metric:'korfs',sel:null,q:'',zero:false,sort:'k',dir:-1,tl:'chart',gameGroup:'date'};
+  const S={tab:'general',season:'',team:'all',metric:'korfs',scoreType:'all',scRows:'10',sel:null,q:'',zero:false,sort:'k',dir:-1,tl:'chart',gameGroup:'date',playerGroup:'date'};
   let RAW=[],PL=[],MA=[],R=[],SEASONS=[],TEAMS=[],SRC='';
   
   /* ---------- CSV ---------- */
@@ -284,35 +302,60 @@
   $('tiles').innerHTML=[[g,'Team games'],[k,'Korfs scored'],[g?(k/g).toFixed(1):'–','Korfs per game'],[pl,'Players used']].map(([n,l])=>`<div class="tile"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('');
   }
   function renderScorers(){
-  const A=agg(rows()),key=S.metric==='korfs'?'k':'apps';
-  A.sort((a,b)=>b[key]-a[key]||b.apps-a.apps||a.name.localeCompare(b.name));
-  const cut=A.length?A[Math.min(9,A.length-1)][key]:0;
-  const top=A.filter((a,i)=>a[key]>0&&(i<10||a[key]>=cut)).slice(0,14);
-  $('scTitle').textContent=S.metric==='korfs'?'Top scorers':'Most appearances';
-  $('scNote').textContent='Top 10, ties included. Select a player to see every game.';
-  $('scLegend').innerHTML=S.metric==='korfs'?TYPES.map(t=>`<span><i class="dot ${t[2]}"></i>${t[1]}</span>`).join(''):'<span><i class="dot c-bar"></i>Matches played</span>';
-  document.querySelectorAll('#metricSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.metric==S.metric));
-  const max=Math.max(1,...top.map(a=>a[key]));
-  $('scBars').innerHTML=top.map(a=>{
-  const segs=S.metric==='korfs'?TYPES.filter(t=>a[t[0]]>0).map(t=>`<div class="sg ${t[2]}" style="width:calc(${a[t[0]]/max*100}% - 2px)"></div>`).join(''):`<div class="sg c-bar" style="width:${a.apps/max*100}%"></div>`;
-  const tip=S.metric==='korfs'?`${a.name}: ${a.k} korfs in ${a.apps} apps\nOpen play ${a.open}, penalties ${a.pen}, free passes ${a.fp}`:`${a.name}: ${a.apps} apps\n${TEAMS.filter(t=>a.at[t]).map(t=>`${t} ${a.at[t]}`).join(', ')}`;
-  return `<div class="brow" tabindex="0" role="button" data-pid="${a.id}" data-tip="${esc(tip)}" ${a.id===S.sel?'aria-current="true"':''} aria-label="${esc(tip.replace(/\n/g,'. '))}"><span class="nm">${esc(a.name)}</span><div class="tr">${segs}</div><span class="v">${a[key]}</span></div>`;
-  }).join('')||'<div class="empty">No data for this filter.</div>';
+    const typeKeys={all:'k',open:'open',pen:'pen',fp:'fp'};
+    const typeLabels={all:'All korfs',open:'Open play',pen:'Penalties',fp:'Free passes'};
+    const key=S.metric==='apps'?'apps':(typeKeys[S.scoreType]||'k');
+    const A=agg(rows());
+    A.sort((a,b)=>b[key]-a[key]||b.apps-a.apps||a.name.localeCompare(b.name));
+    const limit=S.scRows==='all'?Infinity:(Number(S.scRows)||10);
+    const top=A.filter(a=>a[key]>0).slice(0,limit);
+    $('scTitle').textContent=S.metric==='apps'?'Most appearances':'Top scorers';
+    $('scNote').textContent=`Showing ${top.length} player${top.length===1?'':'s'} ranked by ${S.metric==='apps'?'appearances':typeLabels[S.scoreType].toLowerCase()}. Select a player for match details.`;
+    $('scoreType').value=S.scoreType;
+    $('scoreType').disabled=S.metric==='apps';
+    $('scRows').value=S.scRows;
+    document.querySelectorAll('#metricSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.metric===S.metric));
+    const activeTypes=S.metric==='apps'?[]:S.scoreType==='all'?TYPES:TYPES.filter(t=>t[0]===S.scoreType);
+    $('scLegend').innerHTML=S.metric==='apps'?'<span><i class="dot c-bar"></i>Matches played</span>':activeTypes.map(t=>`<span><i class="dot ${t[2]}"></i>${t[1]}</span>`).join('');
+    const max=Math.max(1,...top.map(a=>a[key]));
+    $('scBars').innerHTML=top.map(a=>{
+      const segs=S.metric==='apps'?`<div class="sg c-bar" style="width:${a.apps/max*100}%"></div>`:
+        activeTypes.filter(t=>a[t[0]]>0).map(t=>`<div class="sg ${t[2]}" style="width:${a[t[0]]/max*100}%"></div>`).join('');
+      const tip=`${a.name}: ${a.k} korfs in ${a.apps} apps\nOpen play ${a.open}, penalties ${a.pen}, free passes ${a.fp}`;
+      return `<div class="brow" tabindex="0" role="button" data-pid="${a.id}" data-tip="${esc(tip)}" ${a.id===S.sel?'aria-current="true"':''} aria-label="${esc(tip.replace(/\n/g,'. '))}"><span class="nm">${esc(a.name)}</span><div class="tr">${segs}</div><span class="v">${a[key]}</span></div>`;
+    }).join('')||'<div class="empty">No players have a value above zero for this filter.</div>';
   }
   function renderPlayer(){
   const p=PL.find(x=>x.id===S.sel);
-  if(!p){$('playerCard').innerHTML='<div class="empty">Select a player.</div>';return}
+  const available=agg(rows()).filter(a=>a.apps>0).sort((a,b)=>a.name.localeCompare(b.name));
+  const picker=`<div class="player-picker"><label for="playerSelect">Player</label><select id="playerSelect"><option value="">Choose a player…</option>${available.map(a=>`<option value="${a.id}" ${a.id===S.sel?'selected':''}>${esc(a.name)}</option>`).join('')}</select></div>`;
+  const groupControl=`<div class="player-picker"><label for="playerGroup">Group by</label><select id="playerGroup"><option value="date" ${S.playerGroup==='date'?'selected':''}>Date / match</option><option value="team" ${S.playerGroup==='team'?'selected':''}>Opposition team</option><option value="club" ${S.playerGroup==='club'?'selected':''}>Opposition club</option></select></div>`;
+  if(!p){$('playerCard').innerHTML=picker+groupControl+'<p class="note player-prompt">Select a player on the chart, from the table below, or from the drop down.</p>';return}
   const rs=rows().filter(r=>r.player===S.sel&&r.played).sort((a,b)=>cmpM(a.m,b.m));
   const k=rs.reduce((s,r)=>s+r.k,0),o=rs.reduce((s,r)=>s+r.open,0),pe=rs.reduce((s,r)=>s+r.pen,0),f=rs.reduce((s,r)=>s+r.fp,0);
-  const mx=Math.max(3,...rs.map(r=>r.k)),multi=S.season==='all';
+
+  const grouped=new Map();
+  if(S.playerGroup!=='date')rs.forEach(r=>{
+    const opp=(r.m.opp||'Unknown').trim();
+    const name=S.playerGroup==='club'?opp.replace(/\s+\d+$/,'').trim().toUpperCase():opp.toUpperCase();
+    if(!grouped.has(name))grouped.set(name,{name,apps:0,k:0,open:0,pen:0,fp:0});
+    const a=grouped.get(name);a.apps++;a.k+=r.k;a.open+=r.open;a.pen+=r.pen;a.fp+=r.fp;
+  });
+  const groupedRows=[...grouped.values()].sort((a,b)=>b.k-a.k||a.name.localeCompare(b.name));
+  const mx=Math.max(3,...(S.playerGroup==='date'?rs.map(r=>r.k):groupedRows.map(r=>r.k))),multi=S.season==='all';
   const li=rs.map(r=>{
   const bar=TYPES.filter(t=>r[t[0]]>0).map(t=>`<i class="${t[2]}" style="width:calc(${r[t[0]]/mx*100}% - 2px)"></i>`).join('');
   const tip=`${r.m.season}, ${mlabel(r.m)}: ${r.m.team} v ${r.m.opp}\nOpen play ${r.open}, penalties ${r.pen}, free passes ${r.fp}`;
   return `<li data-tip="${esc(tip)}" tabindex="0"><span>${mlabel(r.m)}${multi?`<br><small style="color:var(--ink2)">${esc(r.m.season)}</small>`:''}</span><span class="opp"><i class="dot ${tc(r.m.team)}"></i>${esc(r.m.opp)}</span><div class="mb">${bar}</div><span class="gv">${r.k}</span></li>`}).join('');
-  $('playerCard').innerHTML=`<div class="hd"><h2>${esc(p.name)}</h2></div>
+  const groupedList=groupedRows.map(a=>{
+    const bar=TYPES.filter(t=>a[t[0]]>0).map(t=>`<i class="${t[2]}" style="width:${a[t[0]]/mx*100}%"></i>`).join('');
+    const tip=`${a.name}: ${a.apps} apps, ${a.k} korfs\nOpen play ${a.open}, penalties ${a.pen}, free passes ${a.fp}`;
+    return `<li class="grouped-player-row" data-tip="${esc(tip)}" tabindex="0"><span class="opp">${esc(a.name)}</span><span>${a.apps} apps</span><div class="mb">${bar}</div><span class="gv">${a.k}</span></li>`;
+  }).join('');
+  $('playerCard').innerHTML=picker+groupControl+`<div class="hd"><h2>${esc(p.name)}</h2></div>
   <div class="pl-tiles"><div><b>${rs.length}</b><span>Apps</span></div><div><b>${k}</b><span>Korfs</span></div><div><b>${per(k,rs.length)}</b><span>Per app</span></div></div>
   <p class="note">Open play ${o}, penalties ${pe}, free passes ${f}${S.team==='all'?'':' ('+esc(S.team)+' only)'}</p>
-  ${rs.length?`<ul class="glist">${li}</ul>`:'<div class="empty">No games for this filter.</div>'}`;
+  ${rs.length?`<ul class="glist">${S.playerGroup==='date'?li:groupedList}</ul>`:'<div class="empty">No games for this filter.</div>'}`;
   }
   function renderTimeline(){
   const gs=games(),rs=rows();
@@ -413,8 +456,7 @@
   function ensureState(){
   if(S.season!=='all'&&!SEASONS.includes(S.season))S.season=SEASONS[SEASONS.length-1]||'';
   if(S.team!=='all'&&!TEAMS.includes(S.team))S.team='all';
-  const A=agg(rows()).sort((a,b)=>b.k-a.k||b.apps-a.apps||a.name.localeCompare(b.name));
-  if(!A.some(a=>a.id===S.sel&&a.apps))S.sel=A.length?A[0].id:null;
+  if(S.sel!==null&&!agg(rows()).some(a=>a.id===S.sel&&a.apps))S.sel=null;
   }
   function selByName(name){const p=PL.find(x=>x.name===name);return p?p.id:null}
   
@@ -446,6 +488,9 @@
   document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('[data-pid],[data-season]')){e.preventDefault();e.target.click()}});
   $('season').addEventListener('change',e=>{S.season=e.target.value;ensureState();renderAll()});
   $('gameGroup').addEventListener('change',e=>{S.gameGroup=e.target.value;renderTimeline()});
+  $('scoreType').addEventListener('change',e=>{S.scoreType=e.target.value;renderScorers()});
+  $('scRows').addEventListener('change',e=>{S.scRows=e.target.value;renderScorers()});
+  document.addEventListener('change',e=>{if(e.target.id==='playerSelect'){S.sel=e.target.value?Number(e.target.value):null;renderScorers();renderPlayer();renderTable()}else if(e.target.id==='playerGroup'){S.playerGroup=e.target.value;renderPlayer()}});
   $('q').addEventListener('input',e=>{S.q=e.target.value;renderTable()});
   $('zero').addEventListener('change',e=>{S.zero=e.target.checked;renderTable()});
   
